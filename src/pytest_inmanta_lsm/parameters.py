@@ -269,11 +269,24 @@ inm_lsm_dump = BooleanTestParameter(
     environment_variable="INMANTA_LSM_DUMP_ON_FAILURE",
     usage=(
         "Whether to create and save a support archive when a test fails.  The support "
-        "archive will be saved in the /tmp directory of the host running the test and will not be cleaned up.  "
+        "archive will be saved in the directory set with --lsm-dump-dir, or in the temporary directory of the "
+        "host running the test (/tmp) if it is not set, and will not be cleaned up.  "
         "The value of this option can be overwritten for each test case individually by overwriting the "
         "value of the remote_orchestrator_dump_on_failure fixture."
     ),
     default=False,
+    group=param_group,
+)
+
+inm_lsm_dump_dir = PathTestParameter(
+    argument="--lsm-dump-dir",
+    environment_variable="INMANTA_LSM_DUMP_DIR",
+    usage=(
+        "The directory in which to save the support archives of --lsm-dump-on-failure, created if it doesn't exist.  "
+        "Defaults to the temporary directory of the host running the test.  "
+        "The value of this option can be overwritten for each test case individually by overwriting the "
+        "value of the remote_orchestrator_dump_dir fixture."
+    ),
     group=param_group,
 )
 
