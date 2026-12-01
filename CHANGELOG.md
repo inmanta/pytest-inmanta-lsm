@@ -3,6 +3,7 @@
 ## v4.3.3 - ?
 
 - Describe where the documentation of this repo goes in the product documentation.
+- Add `--lsm-dump-dir` option, to save the support archives of `--lsm-dump-on-failure` in a given directory instead of the temporary directory of the host, e.g. a CI workspace from which they are collected as build artifacts.
 
 ## v4.3.2 - 2026-11-24
 
