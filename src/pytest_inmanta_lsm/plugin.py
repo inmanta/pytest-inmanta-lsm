@@ -52,6 +52,7 @@ from pytest_inmanta_lsm.parameters import (
     inm_lsm_ctr_license,
     inm_lsm_ctr_pub_key,
     inm_lsm_dump,
+    inm_lsm_dump_dir,
     inm_lsm_env,
     inm_lsm_env_name,
     inm_lsm_host,
@@ -544,12 +545,24 @@ def remote_orchestrator_dump_on_failure(request: pytest.FixtureRequest) -> bool:
 
 
 @pytest.fixture
+def remote_orchestrator_dump_dir(request: pytest.FixtureRequest) -> Optional[pathlib.Path]:
+    """
+    The directory in which to save the support archive of a failed test, None for the temporary directory.
+    """
+    try:
+        return inm_lsm_dump_dir.resolve(request.config)
+    except pytest_inmanta.test_parameter.ParameterNotSetException:
+        return None
+
+
+@pytest.fixture
 def remote_orchestrator(
     remote_orchestrator_shared: RemoteOrchestrator,
     remote_orchestrator_project: Project,
     remote_orchestrator_settings: Dict[str, Union[str, int, bool]],
     remote_orchestrator_partial: bool,
     remote_orchestrator_dump_on_failure: bool,
+    remote_orchestrator_dump_dir: Optional[pathlib.Path],
     request: pytest.FixtureRequest,
 ) -> Iterator[RemoteOrchestrator]:
     # Clean environment, but keep project files
@@ -607,7 +620,13 @@ def remote_orchestrator(
     # This archive is intentionally "leaked" so that anyone investigating the test
     # failure can gather more information about the failure
     # Download the file and stream the output to a file
-    _, tmp_file = tempfile.mkstemp(suffix="_support_archive.zip", prefix=f"{request.node.name}_")
+    if remote_orchestrator_dump_dir is not None:
+        remote_orchestrator_dump_dir.mkdir(parents=True, exist_ok=True)
+    _, tmp_file = tempfile.mkstemp(
+        suffix="_support_archive.zip",
+        prefix=f"{request.node.name}_",
+        dir=remote_orchestrator_dump_dir,
+    )
     with remote_orchestrator_shared.session.get("/api/v2/support", stream=True) as r:
         r.raise_for_status()
         with open(tmp_file, "wb") as f:
