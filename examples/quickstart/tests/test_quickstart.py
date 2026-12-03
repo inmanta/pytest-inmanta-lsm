@@ -145,6 +145,10 @@ def test_full_cycle(
     version = remote_orchestrator.trigger_full_compile()
     remote_orchestrator.wait_until_deployment_finishes(version)
 
+    # Service catalog update on the server, as the web console does, followed by a full compile
+    version = remote_orchestrator.update_service_catalog()
+    remote_orchestrator.wait_until_deployment_finishes(version)
+
     # Create a first service that should be deployed
     first_service = service_full_cycle(
         remote_orchestrator=remote_orchestrator,

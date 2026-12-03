@@ -9,7 +9,6 @@ Pytest Inmanta LSM
 import configparser
 import contextlib
 import dataclasses
-import datetime
 import functools
 import logging
 import os
@@ -27,11 +26,13 @@ import inmanta.const
 import inmanta.data.model
 import inmanta.model
 import inmanta.module
+import inmanta.protocol.common
 import inmanta.protocol.endpoints
 import pydantic
 import requests
 from inmanta.agent import config as inmanta_config
 from inmanta.protocol.common import Result
+from inmanta_lsm import const as lsm_const  # type: ignore
 from packaging.version import Version
 
 from pytest_inmanta_lsm import managed_service_instance, retry_limited
@@ -1022,19 +1023,97 @@ class RemoteOrchestrator:
         Request a full compile of the synced project, wait for it to succeed and return the exported version.
 
         This is a regular compile, which exports the resources of all the service instances. It doesn't
-        update the service catalog, `export_service_entities` does. The server doesn't reinstall the
-        project's modules from the package index (update=False), so the synced project is compiled.
+        update the service catalog, `export_service_entities` and `update_service_catalog` do. The server
+        doesn't reinstall the project's modules from the package index (update=False), so the synced
+        project is compiled.
 
         :param timeout: How long to wait for the compile to finish, in seconds.
         :raise AssertionError: If the compile fails, doesn't export a version or times out.
         """
         # notify_change returns no compile id, a unique message identifies our compile among the LSM ones
         message = f"pytest-inmanta-lsm full compile {uuid.uuid4()}"
-        newest = self._get_compile_reports(limit=1)
+        newest = next(self._compiles_since(None), None)
         result = self.client.notify_change(id=self.environment, update=False, metadata={"type": "api", "message": message})
         assert result.code == 200, str(result.result)
-        compile_id = self._find_compile(message, requested_after=uuid.UUID(str(newest[0]["id"])) if newest else None)
 
+        for report in self._compiles_since(newest.id if newest else None):
+            match report:
+                case inmanta.data.model.CompileReport(metadata={"message": str(report_message)}) if report_message == message:
+                    return self._wait_for_exported_version(report.id, timeout=timeout)
+
+        raise AssertionError(
+            f"No compile was queued for full compile request {message!r}, are server compiles enabled"
+            f" in environment {self.environment}?"
+        )
+
+    def update_service_catalog(self, *, timeout: int = 600) -> int:
+        """
+        Update the service catalog from the synced project, as the web console does, and return the exported version.
+
+        The server exports the service entities, as `export_service_entities` does from the orchestrator
+        host, then LSM requests a full compile, which exports the resources of all the service instances.
+        This waits for both compiles and returns the version of the full compile. The server doesn't
+        reinstall the project's modules from the package index (force_update=False), so the synced
+        project is compiled.
+
+        :param timeout: How long to wait for each compile to be queued and to finish, in seconds.
+        :raise AssertionError: If a compile fails, isn't queued, doesn't export a version or times out.
+        """
+        newest = next(self._compiles_since(None), None)
+        remote_id = self.sync_request("lsm_export_service_definition", UUID, tid=self.environment, force_update=False)
+
+        update_id: UUID | None = None
+        for report in self._compiles_since(newest.id if newest else None):
+            match report:
+                case inmanta.data.model.CompileReport(id=compile_id, remote_id=report_remote_id) if (
+                    report_remote_id == remote_id
+                ):
+                    update_id = compile_id
+                    break
+        assert update_id is not None, f"No compile was queued for the service catalog update {remote_id}"
+        self._wait_for_compile(update_id, timeout=timeout)
+
+        # LSM requests the full compile once the catalog update compile is done
+        full_compile_id: UUID | None = None
+
+        def is_requested() -> bool:
+            nonlocal full_compile_id
+            for report in self._compiles_since(update_id):
+                match report:
+                    case inmanta.data.model.CompileReport(
+                        id=compile_id,
+                        metadata={"type": lsm_const.COMPILE_METADATA_TYPE_LSM_POST_UPDATE_SERVICE_CATALOG},
+                    ):
+                        full_compile_id = compile_id
+                        return True
+            return False
+
+        retry_limited(is_requested, timeout=timeout)
+        assert full_compile_id is not None
+        return self._wait_for_exported_version(full_compile_id, timeout=timeout)
+
+    def _compiles_since(self, requested_after: UUID | None) -> Iterator[inmanta.data.model.CompileReport]:
+        """
+        Iterate over the compiles requested after the given one, newest first.
+
+        The pages of reports are fetched lazily, as the iteration goes, and the iteration stops at the
+        given compile: looking for a compile we just requested usually fetches a single page.
+
+        :param requested_after: The compile to stop at, None to go through all the compiles.
+        """
+        reports = typing.cast(
+            inmanta.protocol.common.PageableResult[inmanta.data.model.CompileReport],
+            self.client.get_compile_reports(tid=self.environment, limit=20),
+        )
+        for report in reports.all_sync():
+            if report.id == requested_after:
+                return
+            yield report
+
+    def _wait_for_compile(self, compile_id: UUID, *, timeout: int) -> inmanta.data.model.CompileDetails:
+        """
+        Wait for the given compile to complete, and assert it succeeded.
+        """
         details: inmanta.data.model.CompileDetails | None = None
 
         def is_completed() -> bool:
@@ -1046,47 +1125,16 @@ class RemoteOrchestrator:
 
         retry_limited(is_completed, timeout=timeout, retry_interval=2)
         assert details is not None
-        assert details.success, f"Full compile failed: {pformat(details.model_dump())}"
+        assert details.success, f"Compile failed: {pformat(details.model_dump())}"
+        return details
+
+    def _wait_for_exported_version(self, compile_id: UUID, *, timeout: int) -> int:
+        """
+        Wait for the given full compile to succeed, and return the version it exported.
+        """
+        details = self._wait_for_compile(compile_id, timeout=timeout)
         assert details.version is not None, f"Full compile did not export a version: {pformat(details.model_dump())}"
         return details.version
-
-    def _get_compile_reports(self, **kwargs: object) -> list[dict[str, object]]:
-        """
-        Get the compile reports of the environment, newest first.
-        """
-        result = self.client.get_compile_reports(tid=self.environment, **kwargs)
-        assert result.code == 200 and result.result is not None, str(result.result)
-        return result.result["data"]
-
-    def _find_compile(self, message: str, *, requested_after: uuid.UUID | None) -> uuid.UUID:
-        """
-        Find the compile requested with the given metadata message.
-
-        notify_change stores the compile before it returns. More compiles may have been requested since
-        ours, we page through the reports, newest first, down to the newest compile from before our request.
-
-        :param message: The metadata message of our compile.
-        :param requested_after: The newest compile before our request, None if there was none.
-        :raise AssertionError: If our compile is not in the reports, e.g. when server compiles are disabled.
-        """
-        paging: dict[str, object] = {}
-        while True:
-            reports = self._get_compile_reports(limit=50, **paging)
-            for report in reports:
-                if str(report["id"]) == str(requested_after):
-                    reports = []
-                    break
-                metadata = report.get("metadata") or {}
-                assert isinstance(metadata, dict)
-                if metadata.get("message") == message:
-                    return uuid.UUID(str(report["id"]))
-            if not reports:
-                raise AssertionError(
-                    f"No compile was queued for full compile request {message!r}, are server compiles enabled"
-                    f" in environment {self.environment}?"
-                )
-            last = reports[-1]
-            paging = {"end": datetime.datetime.fromisoformat(str(last["requested"])), "last_id": last["id"]}
 
     def wait_for_released(self, version: int | None = None, *, timeout: int = 3, retry_interval: float = 1.0) -> None:
         """
