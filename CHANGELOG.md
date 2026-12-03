@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.0.0 - ?
+
+- Fix compatibility with versions of inmanta-core that no longer support V1 modules.
+- Require pytest-inmanta 5.
+- Drop support for V1 modules, and for orchestrators older than iso7.
+
+### Updating
+
+- Convert a V1 module to a V2 module with `inmanta module v1tov2` before testing it with this version, or keep using `pytest-inmanta-lsm<5` for it.
+- Follow the upgrade notes of pytest-inmanta 5.0.0: it removes the `--install-mode`, `--module-repo` and `--use-module-in-place` options.
+
 ## v4.3.3 - ?
 
 - Describe where the documentation of this repo goes in the product documentation.
