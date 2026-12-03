@@ -354,7 +354,7 @@ class LsmProject:
         make sure that all calls to the lsm api are instead handled locally.
         """
         try:
-            # Import in function scope: inmanta-module-lsm is only needed for this feature, not to load the plugin
+            # inmanta-module-lsm is not a dependency of pytest-inmanta-lsm: only import it when this feature is used
             import inmanta_plugins.lsm  # type: ignore
         except ImportError as e:
             raise RuntimeError(INMANTA_LSM_MODULE_NOT_LOADED) from e
@@ -683,7 +683,7 @@ class LsmProject:
         :param model: The model to compile, which defines the services to export
         """
         try:
-            # Import in function scope: inmanta-module-lsm is only needed for this feature, not to load the plugin
+            # inmanta-module-lsm is not a dependency of pytest-inmanta-lsm: only import it when this feature is used
             import inmanta_plugins.lsm  # type: ignore
         except ImportError as e:
             raise RuntimeError(INMANTA_LSM_MODULE_NOT_LOADED) from e
