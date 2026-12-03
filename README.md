@@ -599,13 +599,22 @@ pytest-inmanta-lsm:
                         lsm/src/pytest_inmanta_lsm/resources/my-env-file)
   --lsm-dump-on-failure
                         Whether to create and save a support archive when a test
-                        fails.  The support archive will be saved in the /tmp
-                        directory of the host running the test and will not be
-                        cleaned up.  The value of this option can be overwritten
+                        fails.  The support archive will be saved in the
+                        directory set with --lsm-dump-dir, or in the temporary
+                        directory of the host running the test (/tmp) if it is
+                        not set, and will not be cleaned up.  The value of this
+                        option can be overwritten for each test case
+                        individually by overwriting the value of the
+                        remote_orchestrator_dump_on_failure fixture. (overrides
+                        INMANTA_LSM_DUMP_ON_FAILURE, defaults to False)
+  --lsm-dump-dir=LSM_DUMP_DIR
+                        The directory in which to save the support archives of
+                        --lsm-dump-on-failure, created if it doesn't exist.
+                        Defaults to the temporary directory of the host running
+                        the test.  The value of this option can be overwritten
                         for each test case individually by overwriting the value
-                        of the remote_orchestrator_dump_on_failure fixture.
-                        (overrides INMANTA_LSM_DUMP_ON_FAILURE, defaults to
-                        False)
+                        of the remote_orchestrator_dump_dir fixture. (overrides
+                        INMANTA_LSM_DUMP_DIR)
   --pip-constraint=PIP_CONSTRAINT
                         Pip constraints to apply to the project install on the
                         remote orchestrator.  Expected value format is the same

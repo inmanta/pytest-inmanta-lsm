@@ -5,6 +5,7 @@
 - Describe where the documentation of this repo goes in the product documentation.
 - Add `module_versions` to `RemoteOrchestrator.sync_project` and `export_service_entities`, to install released modules from the package index.
 - Add `RemoteOrchestrator.trigger_full_compile`, to run a full compile of the synced project and get the exported version.
+- Add `--lsm-dump-dir` option, to save the support archives of `--lsm-dump-on-failure` in a given directory instead of the temporary directory of the host, e.g. a CI workspace from which they are collected as build artifacts.
 
 ## v4.3.2 - 2026-11-24
 

@@ -40,15 +40,23 @@ def module_venv_active(
 
 
 @pytest.mark.parametrize(
-    "args",
+    ("args", "dump_dir"),
     [
-        ["--lsm-dump-on-failure"],
-        ["--lsm-dump-on-failure", "--lsm-ctr"],
+        (["--lsm-dump-on-failure"], False),
+        (["--lsm-dump-on-failure", "--lsm-ctr"], False),
+        (["--lsm-dump-on-failure"], True),
     ],
 )
-def test_deployment_failure(testdir: pytest.Testdir, module_venv_active: env.VirtualEnv, args: list[str]) -> None:
+def test_deployment_failure(
+    testdir: pytest.Testdir, module_venv_active: env.VirtualEnv, args: list[str], dump_dir: bool
+) -> None:
     """Testing that a failed test doesn't make the plugin fail"""
     utils.add_version_constraint_to_project(testdir.tmpdir)
+
+    # Not created up front: the plugin creates it
+    support_archives = pathlib.Path(testdir.tmpdir) / "support-archives"
+    if dump_dir:
+        args = [*args, f"--lsm-dump-dir={support_archives}"]
 
     result = testdir.runpytest_inprocess("tests/test_deployment_failure.py", *args)
     result.assert_outcomes(passed=1, failed=1)
@@ -59,7 +67,10 @@ def test_deployment_failure(testdir: pytest.Testdir, module_venv_active: env.Vir
     )
     matched_lines = [match for line in result.stdout.lines if (match := search_line.fullmatch(line)) is not None]
     assert len(matched_lines) >= 1, f"Failed to find dump log in test output: {result.stdout.str()}"
-    assert pathlib.Path(matched_lines[0].group("path")).exists()
+    dump = pathlib.Path(matched_lines[0].group("path"))
+    assert dump.exists()
+    if dump_dir:
+        assert dump.parent == support_archives
 
 
 def test_docker_stats(testdir: pytest.Testdir, module_venv_active: env.VirtualEnv) -> None:
