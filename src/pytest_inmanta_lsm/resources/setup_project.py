@@ -6,13 +6,11 @@ Pytest Inmanta LSM
 :license: Inmanta EULA
 """
 
-import contextlib
 import logging
 import os
 import pathlib
 import sys
-from collections import abc
-from typing import List, Optional
+from typing import List
 
 from inmanta import env, module
 
@@ -27,25 +25,6 @@ logging.root.addHandler(stream_handler)
 logging.root.setLevel(logging.DEBUG)
 
 LOGGER = logging.getLogger(project_path.name)
-
-
-@contextlib.contextmanager
-def env_vars(var: abc.Mapping[str, str]) -> abc.Iterator[None]:
-    """
-    Context manager to extend the current environment with one or more environment variables.
-    """
-
-    def set_env(set_var: abc.Mapping[str, Optional[str]]) -> None:
-        for name, value in set_var.items():
-            if value is not None:
-                os.environ[name] = value
-            elif name in os.environ:
-                del os.environ[name]
-
-    old_env: abc.Mapping = {name: os.environ.get(name, None) for name in var}
-    set_env(var)
-    yield
-    set_env(old_env)
 
 
 # Create the project object, this is the folder we sent to the orchestrator
@@ -71,12 +50,7 @@ for dir in (project_path / "libs").iterdir():
         LOGGER.warning(f"Directory at {dir} is not a module")
         continue
 
-    if not mod.GENERATION == module.ModuleGeneration.V2:
-        # No need for extra installation step for v1 modules
-        LOGGER.info(f"Directory at {dir} is a v1 module")
-        continue
-
-    assert isinstance(mod, module.ModuleV2), type(mod)
+    assert isinstance(mod, module.ModuleV2), f"{dir} is not a V2 module, pytest-inmanta-lsm only supports V2 modules"
     v2_modules.append(mod)
     LOGGER.info(f"Module {mod.name} is v2, we will attempt to install it")
 
@@ -84,24 +58,7 @@ for dir in (project_path / "libs").iterdir():
 if v2_modules:
     LOGGER.info(f"Installing modules from source: {[mod.name for mod in v2_modules]}")
     paths = [env.LocalPackagePath(mod.path, editable=True) for mod in v2_modules]
-
-    if hasattr(project.virtualenv, "install_for_config"):
-        # For ISO7
-        project.virtualenv.install_for_config([], project.metadata.pip, paths=paths)
-    else:
-        # Pre ISO7
-        # plain Python install so core does not apply project's sources -> we need to configure pip index ourselves
-        urls: abc.Sequence[str] = project.module_source.urls
-        if not urls:
-            raise Exception("No package repos configured for project")
-        with env_vars(
-            {
-                "PIP_INDEX_URL": urls[0],
-                "PIP_PRE": "0" if project.install_mode == module.InstallMode.release else "1",
-                "PIP_EXTRA_INDEX_URL": " ".join(urls[1:]),
-            }
-        ):
-            project.virtualenv.install_from_source(paths)
+    project.virtualenv.install_for_config([], project.metadata.pip, paths=paths)
 
 # Install all other dependencies
 LOGGER.info("Installing other project dependencies")

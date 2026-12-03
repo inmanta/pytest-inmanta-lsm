@@ -31,10 +31,7 @@ from pytest_inmanta_lsm import compile_cache
 
 # Error message to display when the lsm module is not reachable
 INMANTA_LSM_MODULE_NOT_LOADED = (
-    "The inmanta lsm module is not loaded.\n"
-    "    - If you are using v1 modules: make sure this code is called in a context where the project "
-    "fixture has been executed.\n"
-    "    - If you are using v2 modules: make sure the inmanta-module-lsm is installed in your venv."
+    "The inmanta lsm module is not loaded: make sure the inmanta-module-lsm is installed in your venv."
 )
 
 try:

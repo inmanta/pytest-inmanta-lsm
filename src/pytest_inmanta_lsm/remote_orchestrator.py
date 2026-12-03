@@ -812,7 +812,7 @@ class RemoteOrchestrator:
                 # Module v2 which are not editable installs should not be synced
                 continue
 
-            # V1 modules and editable installs should be synced
+            # Editable installs should be synced
             self.sync_local_folder(
                 local_folder=pathlib.Path(module._path),  # Use ._path instead of .path to stay backward compatible with iso4
                 remote_folder=libs_path / module.name,
