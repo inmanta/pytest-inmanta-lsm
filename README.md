@@ -352,7 +352,7 @@ The same information is available for a single service instance, without going t
 
 #### Upgrade tests
 
-To test an upgrade, deploy a released version of a module first, then the local one in the same environment. `export_service_entities` (and `sync_project`) take `module_versions`, the v2 modules to install from the package index instead of the local project (e.g. `{"dummy": "1.0.0"}` for a module named `dummy`, released as `inmanta-module-dummy`). The pinned version must be available in the python package repository configured in the project (`pip` section of `project.yml`). `trigger_full_compile` runs a full compile of the synced project, to deploy the new model for all the instances, and returns the exported version. `update_service_catalog` instead updates the service catalog on the server, as "Update Service Catalog" in the web console does, and returns the version of the full compile LSM runs after it.
+To test an upgrade, deploy a released version of a module first, then the local one in the same environment. `export_service_entities` (and `sync_project`) take `module_versions`, the v2 modules to install from the package index instead of the local project (e.g. `{"dummy": "1.0.0"}` for a module named `dummy`, released as `inmanta-module-dummy`). The pinned version must be available in the python package repository configured in the project (`pip` section of `project.yml`). `update_service_catalog` updates the service catalog on the server from the synced project, as "Update Service Catalog" in the web console does, and returns the version of the full compile LSM runs after it. `trigger_full_compile` runs only a full compile of the synced project, without a catalog update, and returns the exported version.
 
 ```python
 def test_upgrade(project: plugin.Project, remote_orchestrator: remote_orchestrator.RemoteOrchestrator) -> None:
@@ -368,8 +368,8 @@ def test_upgrade(project: plugin.Project, remote_orchestrator: remote_orchestrat
     instance.create(attributes={...}, wait_for_state="up")
 
     # Local version of the module, deployed for all the instances
-    remote_orchestrator.export_service_entities()
-    version = remote_orchestrator.trigger_full_compile()
+    remote_orchestrator.sync_project()
+    version = remote_orchestrator.update_service_catalog()
     remote_orchestrator.wait_until_deployment_finishes(version)
 ```
 
