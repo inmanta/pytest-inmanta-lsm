@@ -7,6 +7,7 @@ Pytest Inmanta LSM
 """
 
 import configparser
+import contextlib
 import dataclasses
 import functools
 import logging
@@ -17,6 +18,7 @@ import subprocess
 import typing
 import urllib.parse
 import uuid
+from collections.abc import Iterator, Mapping
 from pprint import pformat
 from uuid import UUID
 
@@ -24,11 +26,13 @@ import inmanta.const
 import inmanta.data.model
 import inmanta.model
 import inmanta.module
+import inmanta.protocol.common
 import inmanta.protocol.endpoints
 import pydantic
 import requests
 from inmanta.agent import config as inmanta_config
 from inmanta.protocol.common import Result
+from inmanta_lsm import const as lsm_const  # type: ignore
 from packaging.version import Version
 
 from pytest_inmanta_lsm import managed_service_instance, retry_limited
@@ -766,10 +770,25 @@ class RemoteOrchestrator:
 
         raise ValueError(f"Unsupported pip constraint format: {parsed}")
 
-    def sync_project_folder(self) -> None:
+    def sync_project_folder(self, *, module_versions: Mapping[str, str] | None = None) -> None:
         """
         Sync the project in the given folder with the remote orchestrator.
+
+        :param module_versions: V2 modules to install from the package index, with their pinned
+            version, instead of syncing them from the local project. cf. `sync_project`.
         """
+        if module_versions is None:
+            module_versions = {}
+
+        # Load the project and resolve all modules
+        modules = self.local_project.get_modules()
+        for name in module_versions:
+            if not isinstance(modules.get(name), inmanta.module.ModuleV2):
+                raise ValueError(
+                    f"Can not pin module {name!r}: only v2 modules the project depends on can be installed from the"
+                    f" package index, pinned by their module name (e.g. 'std', not 'inmanta-module-std')"
+                )
+
         local_project_path = pathlib.Path(self.local_project._path)
 
         if self.pip_constraint is not None:
@@ -805,20 +824,22 @@ class RemoteOrchestrator:
 
             excludes.append(str(modules_dir_path.relative_to(local_project_path)))
 
-        # Sync the project folder
-        self.sync_local_folder(local_project_path, self.remote_project_path, excludes=excludes)
+        # Sync the project folder, with the pinned modules in its requirements
+        with self._pinned_requirements(module_versions):
+            self.sync_local_folder(local_project_path, self.remote_project_path, excludes=excludes)
 
         # Fake that the project is a git repo
         self.run_command(["mkdir", "-p", str(self.remote_project_path / ".git")])
 
         libs_path = self.remote_project_path / "libs"
 
-        # Load the project and resolve all modules
-        modules = self.local_project.get_modules()
-
         # Sync all the modules except for v2 in non-editable install mode
         synced_modules: set[str] = set()
         for module in modules.values():
+            if module.name in module_versions:
+                # Pinned modules are installed from the package index
+                continue
+
             if hasattr(inmanta.module, "ModuleV2") and isinstance(module, inmanta.module.ModuleV2) and not module.is_editable():
                 # Module v2 which are not editable installs should not be synced
                 continue
@@ -832,9 +853,10 @@ class RemoteOrchestrator:
 
             synced_modules.add(module.name)
 
-        # Make sure all the modules we synced appear to be version controlled
-        mkdir_module = ["mkdir"] + [x for module in synced_modules for x in ["-p", module + "/.git"]]
-        self.run_command(mkdir_module, cwd=str(libs_path))
+        # Make sure all the modules we synced appear to be version controlled.
+        # The libs folder is created too: no module is synced when all of them are pinned or installed.
+        mkdir_module = ["mkdir", "-p", str(libs_path)] + [str(libs_path / module / ".git") for module in synced_modules]
+        self.run_command(mkdir_module)
 
         # Delete all modules which are on the remote libs folder but we didn't sync
         # We do this to avoid any side effect from a module that our project doesn't require but
@@ -843,6 +865,31 @@ class RemoteOrchestrator:
         skip_folders = [x for module in synced_modules for x in ["!", "-name", module]]
         clear_extra = ["find", ".", "-maxdepth", "1", *skip_folders, "-exec", "rm", "-rf", "{}", "+"]
         self.run_command(clear_extra, cwd=str(libs_path))
+
+    @contextlib.contextmanager
+    def _pinned_requirements(self, module_versions: Mapping[str, str]) -> Iterator[None]:
+        """
+        Add the pinned modules to the requirements.txt of the local project, restore it on exit.
+        """
+        if not module_versions:
+            yield
+            return
+
+        requirements = pathlib.Path(self.local_project._path, "requirements.txt")
+        original = requirements.read_text() if requirements.exists() else None
+        pins = "".join(
+            f"{inmanta.module.ModuleV2Source.get_package_name_for(name)}=={version}\n"
+            for name, version in module_versions.items()
+        )
+        LOGGER.debug("Pin modules in %s: %s", requirements, pins)
+        requirements.write_text((original + "\n" if original else "") + pins)
+        try:
+            yield
+        finally:
+            if original is None:
+                requirements.unlink()
+            else:
+                requirements.write_text(original)
 
     def cache_libs_folder(self) -> None:
         """
@@ -917,23 +964,35 @@ class RemoteOrchestrator:
         )
         LOGGER.debug("Installation logs: %s", result)
 
-    def sync_project(self) -> None:
-        """Synchronize the project to the lab orchestrator"""
+    def sync_project(self, *, module_versions: Mapping[str, str] | None = None) -> None:
+        """
+        Synchronize the project to the lab orchestrator.
+
+        :param module_versions: V2 modules to install from the package index instead of the local
+            project, as module name -> released version. The pins are added to the project
+            requirements, so they are installed with the same index and constraints as any other
+            dependency. The next sync without pins installs the local modules again. This
+            allows e.g. to deploy a released version of a module before upgrading to the local one.
+            The pinned versions must be available in the package repository configured in the project.
+        """
         source_script = pathlib.Path(__file__).parent / "resources/setup_project.py"
         destination_script = pathlib.Path(self.local_project._path, ".inm_lsm_setup_project.py")
         LOGGER.debug(f"Copying module V2 install script ({source_script}) in project folder {destination_script}")
         destination_script.write_text(source_script.read_text())
 
         LOGGER.info("Sending service model to the lab orchestrator")
-        self.sync_project_folder()
+        self.sync_project_folder(module_versions=module_versions)
         self.install_project()
 
-    def export_service_entities(self) -> None:
+    def export_service_entities(self, *, module_versions: Mapping[str, str] | None = None) -> None:
         """
         Sync the project to the remote orchestrator and export the service entities.
+
+        :param module_versions: V2 modules to install from the package index instead of the local
+            project, as module name -> released version. cf. `sync_project`.
         """
         # Sync the project with the remote orchestrator
-        self.sync_project()
+        self.sync_project(module_versions=module_versions)
 
         if self.server_version < Version("5.dev"):
             inmanta_command = ["inmanta"]
@@ -958,6 +1017,124 @@ class RemoteOrchestrator:
             # https://github.com/inmanta/inmanta-lsm/blob/f6b9c7b8a861b233c682349e36d478f0afcb89b8/src/inmanta_lsm/service_catalog.py#L705
             env={ENV_NO_INSTANCES: "true"},
         )
+
+    def trigger_full_compile(self, *, timeout: int = 600) -> int:
+        """
+        Request a full compile of the synced project, wait for it to succeed and return the exported version.
+
+        This is a regular compile, which exports the resources of all the service instances. It doesn't
+        update the service catalog, `export_service_entities` and `update_service_catalog` do. The server
+        doesn't reinstall the project's modules from the package index (update=False), so the synced
+        project is compiled.
+
+        :param timeout: How long to wait for the compile to finish, in seconds.
+        :raise AssertionError: If the compile fails, doesn't export a version or times out.
+        """
+        # notify_change returns no compile id, a unique message identifies our compile among the LSM ones
+        message = f"pytest-inmanta-lsm full compile {uuid.uuid4()}"
+        newest = next(self._compiles_since(None), None)
+        result = self.client.notify_change(id=self.environment, update=False, metadata={"type": "api", "message": message})
+        assert result.code == 200, str(result.result)
+
+        for report in self._compiles_since(newest.id if newest else None):
+            match report:
+                case inmanta.data.model.CompileReport(metadata={"message": str(report_message)}) if report_message == message:
+                    return self._wait_for_exported_version(report.id, timeout=timeout)
+
+        raise AssertionError(
+            f"No compile was queued for full compile request {message!r}, are server compiles enabled"
+            f" in environment {self.environment}?"
+        )
+
+    def update_service_catalog(self, *, timeout: int = 600) -> int:
+        """
+        Update the service catalog from the synced project, as the web console does, and return the exported version.
+
+        The server exports the service entities, as `export_service_entities` does from the orchestrator
+        host, then LSM requests a full compile, which exports the resources of all the service instances.
+        This waits for both compiles and returns the version of the full compile. The server doesn't
+        reinstall the project's modules from the package index (force_update=False), so the synced
+        project is compiled.
+
+        :param timeout: How long to wait for each compile to be queued and to finish, in seconds.
+        :raise AssertionError: If a compile fails, isn't queued, doesn't export a version or times out.
+        """
+        newest = next(self._compiles_since(None), None)
+        remote_id = self.sync_request("lsm_export_service_definition", UUID, tid=self.environment, force_update=False)
+
+        update_id: UUID | None = None
+        for report in self._compiles_since(newest.id if newest else None):
+            match report:
+                case inmanta.data.model.CompileReport(id=compile_id, remote_id=report_remote_id) if (
+                    report_remote_id == remote_id
+                ):
+                    update_id = compile_id
+                    break
+        assert update_id is not None, f"No compile was queued for the service catalog update {remote_id}"
+        self._wait_for_compile(update_id, timeout=timeout)
+
+        # LSM requests the full compile once the catalog update compile is done
+        full_compile_id: UUID | None = None
+
+        def is_requested() -> bool:
+            nonlocal full_compile_id
+            for report in self._compiles_since(update_id):
+                match report:
+                    case inmanta.data.model.CompileReport(
+                        id=compile_id,
+                        metadata={"type": lsm_const.COMPILE_METADATA_TYPE_LSM_POST_UPDATE_SERVICE_CATALOG},
+                    ):
+                        full_compile_id = compile_id
+                        return True
+            return False
+
+        retry_limited(is_requested, timeout=timeout)
+        assert full_compile_id is not None
+        return self._wait_for_exported_version(full_compile_id, timeout=timeout)
+
+    def _compiles_since(self, requested_after: UUID | None) -> Iterator[inmanta.data.model.CompileReport]:
+        """
+        Iterate over the compiles requested after the given one, newest first.
+
+        The pages of reports are fetched lazily, as the iteration goes, and the iteration stops at the
+        given compile: looking for a compile we just requested usually fetches a single page.
+
+        :param requested_after: The compile to stop at, None to go through all the compiles.
+        """
+        reports = typing.cast(
+            inmanta.protocol.common.PageableResult[inmanta.data.model.CompileReport],
+            self.client.get_compile_reports(tid=self.environment, limit=20),
+        )
+        for report in reports.all_sync():
+            if report.id == requested_after:
+                return
+            yield report
+
+    def _wait_for_compile(self, compile_id: UUID, *, timeout: int) -> inmanta.data.model.CompileDetails:
+        """
+        Wait for the given compile to complete, and assert it succeeded.
+        """
+        details: inmanta.data.model.CompileDetails | None = None
+
+        def is_completed() -> bool:
+            nonlocal details
+            details = self.sync_request(
+                "compile_details", inmanta.data.model.CompileDetails, tid=self.environment, id=compile_id
+            )
+            return details.completed is not None
+
+        retry_limited(is_completed, timeout=timeout, retry_interval=2)
+        assert details is not None
+        assert details.success, f"Compile failed: {pformat(details.model_dump())}"
+        return details
+
+    def _wait_for_exported_version(self, compile_id: UUID, *, timeout: int) -> int:
+        """
+        Wait for the given full compile to succeed, and return the version it exported.
+        """
+        details = self._wait_for_compile(compile_id, timeout=timeout)
+        assert details.version is not None, f"Full compile did not export a version: {pformat(details.model_dump())}"
+        return details.version
 
     def wait_for_released(self, version: int | None = None, *, timeout: int = 3, retry_interval: float = 1.0) -> None:
         """
