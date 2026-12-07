@@ -11,9 +11,11 @@
 - Convert a V1 module to a V2 module with `inmanta module v1tov2` before testing it with this version, or keep using `pytest-inmanta-lsm<5` for it.
 - Follow the upgrade notes of pytest-inmanta 5.0.0: it removes the `--install-mode`, `--module-repo` and `--use-module-in-place` options.
 
-## v4.3.3 - ?
+## v4.4.0 - 2026-12-07
 
 - Describe where the documentation of this repo goes in the product documentation.
+- Add `module_versions` to `RemoteOrchestrator.sync_project` and `export_service_entities`, to install released modules from the package index.
+- Add `RemoteOrchestrator.trigger_full_compile` and `update_service_catalog`, to run a full compile of the synced project, optionally after a catalog update.
 - Add `--lsm-dump-dir` option, to save the support archives of `--lsm-dump-on-failure` in a given directory instead of the temporary directory of the host, e.g. a CI workspace from which they are collected as build artifacts.
 
 ## v4.3.2 - 2026-11-24
