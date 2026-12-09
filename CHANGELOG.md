@@ -1,8 +1,14 @@
 # Changelog
 
-## v4.4.1 - ?
+## v5.0.0 - ?
 
+- Support pytest-inmanta 5 and inmanta-core versions without V1 modules.
+- Drop support for orchestrators older than iso7.
 - Use `inmanta.util.to_json` when inmanta-core has it, inmanta-core 21 deprecates its other json encoders.
+
+### Updating
+
+- When upgrading to pytest-inmanta 5, follow its upgrade notes: it removes the `--install-mode`, `--module-repo` and `--use-module-in-place` options, and it no longer supports V1 modules.
 
 ## v4.4.0 - 2026-12-07
 

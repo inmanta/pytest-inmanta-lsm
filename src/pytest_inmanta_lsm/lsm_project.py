@@ -31,10 +31,7 @@ from pytest_inmanta_lsm import compile_cache
 
 # Error message to display when the lsm module is not reachable
 INMANTA_LSM_MODULE_NOT_LOADED = (
-    "The inmanta lsm module is not loaded.\n"
-    "    - If you are using v1 modules: make sure this code is called in a context where the project "
-    "fixture has been executed.\n"
-    "    - If you are using v2 modules: make sure the inmanta-module-lsm is installed in your venv."
+    "The inmanta lsm module is not loaded: make sure the inmanta-module-lsm is installed in your venv."
 )
 
 try:
@@ -375,7 +372,7 @@ class LsmProject:
         make sure that all calls to the lsm api are instead handled locally.
         """
         try:
-            # Import lsm module in function scope for usage with v1 modules
+            # inmanta-module-lsm is not a dependency of pytest-inmanta-lsm: only import it when this feature is used
             import inmanta_plugins.lsm  # type: ignore
         except ImportError as e:
             raise RuntimeError(INMANTA_LSM_MODULE_NOT_LOADED) from e
@@ -689,7 +686,7 @@ class LsmProject:
         :param model: The model to compile, which defines the services to export
         """
         try:
-            # Import lsm module in function scope for usage with v1 modules
+            # inmanta-module-lsm is not a dependency of pytest-inmanta-lsm: only import it when this feature is used
             import inmanta_plugins.lsm  # type: ignore
         except ImportError as e:
             raise RuntimeError(INMANTA_LSM_MODULE_NOT_LOADED) from e
