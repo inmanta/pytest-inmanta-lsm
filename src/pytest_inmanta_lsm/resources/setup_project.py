@@ -52,7 +52,10 @@ for dir in (project_path / "libs").iterdir():
 
     if not isinstance(mod, module.ModuleV2):
         # The compiler loads V1 modules from libs directly, on the orchestrators that still support them
-        LOGGER.warning(f"Directory at {dir} is a V1 module, it is not installed. Convert it with `inmanta module v1tov2`.")
+        LOGGER.warning(
+            f"Directory at {dir} is a V1 module, it is not installed. V1 modules only load on orchestrators that support"
+            " them: upgrade to pytest-inmanta 5 and convert your own V1 modules with `inmanta module v1tov2`."
+        )
         continue
 
     v2_modules.append(mod)
