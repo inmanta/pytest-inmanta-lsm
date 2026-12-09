@@ -170,10 +170,10 @@ def get_shared_resources(
 
 def json_default(o: object) -> object:
     """A json.dumps default hook that encodes o the way the API of the orchestrator does."""
-    core_default = getattr(inmanta.util, "to_json_default", None)
-    if core_default is not None:
-        return core_default(o)
-    # inmanta-core without util.to_json_default
+    core_to_jsonable = getattr(inmanta.util, "to_jsonable", None)
+    if core_to_jsonable is not None:
+        return core_to_jsonable(o)
+    # inmanta-core without util.to_jsonable
     return inmanta.protocol.common.custom_json_encoder(o)
 
 
