@@ -27,7 +27,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "pytest-inmanta>=5,<6",
+    "pytest-inmanta>=2.5,<6",
     "inmanta-lsm",
     "devtools"
 ]

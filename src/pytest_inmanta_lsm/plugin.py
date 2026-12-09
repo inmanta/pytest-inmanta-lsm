@@ -293,10 +293,15 @@ def remote_orchestrator_partial(request: pytest.FixtureRequest) -> Iterator[bool
 
 def verify_v2_editable_install() -> None:
     """
-    Verify that the module being tested is installed in editable mode, from the source used by pytest-inmanta.
+    Verify that the module being tested, if it is a V2 module, is installed in editable mode, from the source used by
+    pytest-inmanta.
     """
     mod: module.Module
     mod, _ = pytest_inmanta.plugin.get_module()
+
+    if not isinstance(mod, module.ModuleV2):
+        # A V1 module is loaded from its source directory, it can't be badly installed
+        return
 
     # mod object is constructed from the source dir: it does not contain all installation metadata
     installed: Optional[module.ModuleV2] = module.ModuleV2Source(urls=[]).get_installed_module(None, mod.name)

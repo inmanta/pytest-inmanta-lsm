@@ -50,7 +50,11 @@ for dir in (project_path / "libs").iterdir():
         LOGGER.warning(f"Directory at {dir} is not a module")
         continue
 
-    assert isinstance(mod, module.ModuleV2), f"{dir} is not a V2 module, pytest-inmanta-lsm only supports V2 modules"
+    if not isinstance(mod, module.ModuleV2):
+        # The compiler loads V1 modules from libs directly, on the orchestrators that still support them
+        LOGGER.warning(f"Directory at {dir} is a V1 module, it is not installed. Convert it with `inmanta module v1tov2`.")
+        continue
+
     v2_modules.append(mod)
     LOGGER.info(f"Module {mod.name} is v2, we will attempt to install it")
 
