@@ -5,6 +5,7 @@
 - Fix compatibility with versions of inmanta-core that no longer support V1 modules.
 - Require pytest-inmanta 5.
 - Drop support for V1 modules, and for orchestrators older than iso7.
+- Use `inmanta.util.to_json` when inmanta-core has it, inmanta-core 21 deprecates its other json encoders.
 
 ### Updating
 
