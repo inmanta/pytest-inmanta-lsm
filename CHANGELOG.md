@@ -9,7 +9,7 @@
 
 ### Updating
 
-- Convert a V1 module to a V2 module with `inmanta module v1tov2` before testing it with this version, or keep using `pytest-inmanta-lsm<5` for it.
+- Convert a V1 module to a V2 module with `inmanta module v1tov2` before testing it with this version.
 - Follow the upgrade notes of pytest-inmanta 5.0.0: it removes the `--install-mode`, `--module-repo` and `--use-module-in-place` options.
 
 ## v4.4.0 - 2026-12-07
