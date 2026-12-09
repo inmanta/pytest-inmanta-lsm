@@ -2,6 +2,7 @@
 
 ## v4.4.1 - ?
 
+- Use `inmanta.util.to_json` when inmanta-core has it, inmanta-core 21 deprecates its other json encoders.
 
 ## v4.4.0 - 2026-12-07
 

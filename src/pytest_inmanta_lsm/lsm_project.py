@@ -171,6 +171,24 @@ def get_shared_resources(
     return shared_resources
 
 
+def json_default(o: object) -> object:
+    """A json.dumps default hook that encodes o the way the API of the orchestrator does."""
+    core_default = getattr(inmanta.util, "to_json_default", None)
+    if core_default is not None:
+        return core_default(o)
+    # inmanta-core without util.to_json_default
+    return inmanta.protocol.common.custom_json_encoder(o)
+
+
+def to_json(value: object) -> str:
+    """Encode a value as json, the way the API of the orchestrator does."""
+    core_to_json = getattr(inmanta.util, "to_json", None)
+    if core_to_json is not None:
+        return core_to_json(value).decode()
+    # inmanta-core without util.to_json
+    return json.dumps(value, default=json_default)
+
+
 def resource_attributes_hash(resource: inmanta.resources.Resource) -> str:
     """
     Logic copied from here:
@@ -181,7 +199,7 @@ def resource_attributes_hash(resource: inmanta.resources.Resource) -> str:
     """
     character = json.dumps(
         {k: v for k, v in resource.serialize().items() if k not in ["requires", "provides", "version"]},
-        default=inmanta.protocol.common.custom_json_encoder,
+        default=json_default,
         sort_keys=True,  # sort the keys for stable hashes when using dicts, see #5306
     )
     m = hashlib.md5()
@@ -452,7 +470,7 @@ class LsmProject:
             code=200,
             result={
                 "data": [
-                    json.loads(json.dumps(srv, default=inmanta.util.api_boundary_json_encoder))
+                    json.loads(to_json(srv))
                     for srv in self.services.values()
                     if srv.service_entity == service_entity and (include_deleted or srv.deleted is False)
                 ],
@@ -479,12 +497,7 @@ class LsmProject:
         return inmanta.protocol.common.Result(
             code=200,
             result={
-                "data": json.loads(
-                    json.dumps(
-                        self.services[str(service_id)],
-                        default=inmanta.util.api_boundary_json_encoder,
-                    ),
-                ),
+                "data": json.loads(to_json(self.services[str(service_id)])),
             },
         )
 
@@ -580,12 +593,7 @@ class LsmProject:
         return inmanta.protocol.common.Result(
             code=200,
             result={
-                "data": json.loads(
-                    json.dumps(
-                        service_entity_obj,
-                        default=inmanta.util.api_boundary_json_encoder,
-                    ),
-                ),
+                "data": json.loads(to_json(service_entity_obj)),
             },
         )
 
@@ -668,12 +676,7 @@ class LsmProject:
         return inmanta.protocol.common.Result(
             code=200,
             result={
-                "data": json.loads(
-                    json.dumps(
-                        sev,
-                        default=inmanta.util.api_boundary_json_encoder,
-                    ),
-                ),
+                "data": json.loads(to_json(sev)),
             },
         )
 
