@@ -1,5 +1,8 @@
 # Changelog
 
+## v5.0.1 - ?
+
+
 ## v5.0.0 - 2026-12-10
 
 - Support pytest-inmanta 5 and inmanta-core versions without V1 modules.
