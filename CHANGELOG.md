@@ -1,6 +1,6 @@
 # Changelog
 
-## v5.0.0 - ?
+## v5.0.0 - 2026-12-10
 
 - Support pytest-inmanta 5 and inmanta-core versions without V1 modules.
 - Drop support for orchestrators older than iso7.

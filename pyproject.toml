@@ -48,7 +48,7 @@ pytest_inmanta_lsm = ["py.typed", "resources/*"]
 
 
 [tool.bumpversion]
-current_version = "5.0.0.dev0"
+current_version = "5.0.0"
 tag = false
 commit = false
 parse = """
