@@ -304,7 +304,7 @@ def verify_v2_editable_install() -> None:
         return
 
     # mod object is constructed from the source dir: it does not contain all installation metadata
-    installed: Optional[module.ModuleV2] = module.ModuleV2Source(urls=[]).get_installed_module(None, mod.name)
+    installed: Optional[module.ModuleV2] = module.ModuleV2Source().get_installed_module(None, mod.name)
 
     # Generic message to help fix any of the problems reported below
     how_to_fix = (
